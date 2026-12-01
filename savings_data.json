@@ -1,0 +1,10 @@
+{
+    "starting_balance": 35000.0,
+    "deposits": [
+        {
+            "amount": 25000.0,
+            "month": "2027-01",
+            "note": "nice"
+        }
+    ]
+}
