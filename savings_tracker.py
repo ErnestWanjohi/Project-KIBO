@@ -1,8 +1,9 @@
 
-import json
 import os
+import json
+import csv
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from datetime import datetime
 from collections import defaultdict
 
@@ -10,64 +11,106 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 
-# ============================================
-# PERSONAL SAVINGS TRACKER - STAGE 3
-# GUI DESKTOP APPLICATION
-# ============================================
+# =====================================================
+# PERSONAL SAVINGS TRACKER - STAGE 3.1
+# =====================================================
 
 TARGET = 230000
-DATA_FILE = "savings_data.json"
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_FILE = os.path.join(BASE_DIR, "savings_data.json")
+
+# Application colors
+NAVY = "#172554"
+NAVY_LIGHT = "#243B6B"
+GREEN = "#15803D"
+GREEN_LIGHT = "#DCFCE7"
+BACKGROUND = "#F4F6FA"
+WHITE = "#FFFFFF"
+TEXT = "#1E293B"
+MUTED = "#64748B"
+BORDER = "#E2E8F0"
+RED = "#DC2626"
 
 
-# --------------------------------------------
+# =====================================================
 # DATA MANAGEMENT
-# --------------------------------------------
+# =====================================================
 
 def load_data():
+
     if os.path.exists(DATA_FILE):
+
         try:
-            with open(DATA_FILE, "r") as file:
+            with open(DATA_FILE, "r", encoding="utf-8") as file:
                 data = json.load(file)
 
-            if not isinstance(data.get("deposits"), list):
-                raise ValueError("Invalid savings records.")
+            if not isinstance(data, dict):
+                raise ValueError("Invalid database structure.")
 
             if "starting_balance" not in data:
                 raise ValueError("Starting balance is missing.")
 
+            if not isinstance(data.get("deposits", []), list):
+                raise ValueError("Invalid transaction records.")
+
+            data["starting_balance"] = float(
+                data["starting_balance"]
+            )
+
+            data.setdefault("deposits", [])
+            data.setdefault("target", TARGET)
+
+            data["target"] = float(data["target"])
+
+            if data["starting_balance"] < 0 or data["target"] <= 0:
+                raise ValueError("Invalid balance or savings target.")
+
+            for item in data["deposits"]:
+                amount = float(item["amount"])
+                datetime.strptime(item["month"], "%Y-%m")
+
+                if amount <= 0:
+                    raise ValueError("Invalid deposit amount.")
+
+                item["amount"] = amount
+                item.setdefault("note", "")
+
             return data
 
-        except (json.JSONDecodeError, ValueError, OSError) as error:
+        except (OSError, ValueError, TypeError, KeyError) as error:
+
             messagebox.showerror(
-                "Data Error",
-                f"Could not read your savings data:\n{error}"
+                "Database Error",
+                f"Unable to read your savings database:\n\n{error}\n\n"
+                "Your original file has not been overwritten."
             )
+
             raise SystemExit
 
-    balance = tk.simpledialog.askfloat(
-        "Initial Savings",
-        "How much do you currently have saved? (KSh)",
-        minvalue=0
-    )
-
-    if balance is None:
-        raise SystemExit
-
     data = {
-        "starting_balance": balance,
-        "deposits": []
+        "starting_balance": 0,
+        "deposits": [],
+        "target": TARGET
     }
 
     save_data(data)
+
     return data
 
 
 def save_data(data):
-    with open(DATA_FILE, "w") as file:
+
+    temporary_file = DATA_FILE + ".tmp"
+
+    with open(temporary_file, "w", encoding="utf-8") as file:
         json.dump(data, file, indent=4)
+
+    os.replace(temporary_file, DATA_FILE)
 
 
 def get_total(data):
+
     deposits = sum(
         float(item["amount"])
         for item in data["deposits"]
@@ -77,6 +120,7 @@ def get_total(data):
 
 
 def get_monthly_totals(data):
+
     monthly = defaultdict(float)
 
     for item in data["deposits"]:
@@ -85,361 +129,695 @@ def get_monthly_totals(data):
     return dict(sorted(monthly.items()))
 
 
-# --------------------------------------------
+# =====================================================
 # MAIN APPLICATION
-# --------------------------------------------
+# =====================================================
 
 class SavingsTracker:
 
     def __init__(self, root):
 
         self.root = root
-        self.root.title("Personal Savings Tracker")
-        self.root.geometry("1100x720")
-        self.root.minsize(900, 600)
+
+        self.root.title("Personal Savings Tracker | Finance Manager")
+        self.root.geometry("1250x800")
+        self.root.minsize(1000, 650)
+        self.root.configure(bg=BACKGROUND)
 
         self.data = load_data()
 
-        self.setup_style()
-        self.create_header()
-        self.create_tabs()
+        self.setup_styles()
+        self.create_sidebar()
+        self.create_main_area()
 
-        self.refresh_all()
+        self.show_dashboard()
 
-    # ----------------------------------------
-    # APPLICATION STYLE
-    # ----------------------------------------
+    # =================================================
+    # STYLES
+    # =================================================
 
-    def setup_style(self):
-
-        self.root.configure(bg="#F3F6F9")
+    def setup_styles(self):
 
         style = ttk.Style()
+
         style.theme_use("clam")
 
         style.configure(
-            "TNotebook",
-            background="#F3F6F9",
+            "Treeview",
+            background=WHITE,
+            foreground=TEXT,
+            rowheight=35,
+            fieldbackground=WHITE,
+            font=("Segoe UI", 10),
             borderwidth=0
         )
 
         style.configure(
-            "TNotebook.Tab",
-            padding=(20, 12),
-            font=("Arial", 10, "bold")
-        )
-
-        style.configure(
-            "Treeview",
-            rowheight=30,
-            font=("Arial", 10)
-        )
-
-        style.configure(
             "Treeview.Heading",
-            font=("Arial", 10, "bold")
+            background="#E9EEF5",
+            foreground=NAVY,
+            font=("Segoe UI", 10, "bold"),
+            padding=10
+        )
+
+        style.map(
+            "Treeview",
+            background=[("selected", "#DBEAFE")],
+            foreground=[("selected", NAVY)]
         )
 
         style.configure(
             "Horizontal.TProgressbar",
-            thickness=18,
-            background="#16A34A",
-            troughcolor="#DDE5E0"
+            troughcolor="#E2E8F0",
+            background=GREEN,
+            thickness=16
         )
 
-    # ----------------------------------------
-    # HEADER
-    # ----------------------------------------
+        style.configure(
+            "TCombobox",
+            padding=7,
+            font=("Segoe UI", 10)
+        )
 
-    def create_header(self):
+    # =================================================
+    # SIDEBAR
+    # =================================================
 
-        header = tk.Frame(
+    def create_sidebar(self):
+
+        self.sidebar = tk.Frame(
             self.root,
-            bg="#172554",
-            height=90
+            bg=NAVY,
+            width=235
         )
 
-        header.pack(fill="x")
-        header.pack_propagate(False)
+        self.sidebar.pack(side="left", fill="y")
+        self.sidebar.pack_propagate(False)
 
-        title = tk.Label(
-            header,
-            text="MY SAVINGS TRACKER",
-            font=("Arial", 22, "bold"),
-            bg="#172554",
-            fg="white"
+        tk.Label(
+            self.sidebar,
+            text="MY SAVINGS",
+            font=("Segoe UI", 19, "bold"),
+            bg=NAVY,
+            fg=WHITE
+        ).pack(anchor="w", padx=22, pady=(30, 3))
+
+        tk.Label(
+            self.sidebar,
+            text="PERSONAL FINANCE MANAGER",
+            font=("Segoe UI", 8, "bold"),
+            bg=NAVY,
+            fg="#93C5FD"
+        ).pack(anchor="w", padx=23, pady=(0, 35))
+
+        self.nav_buttons = {}
+
+        navigation = [
+            ("Dashboard", self.show_dashboard),
+            ("Add Savings", self.show_add_savings),
+            ("Transactions", self.show_transactions),
+            ("Analytics", self.show_analytics),
+            ("Settings", self.show_settings)
+        ]
+
+        for name, command in navigation:
+
+            button = tk.Button(
+                self.sidebar,
+                text=f"   {name}",
+                command=command,
+                anchor="w",
+                font=("Segoe UI", 11, "bold"),
+                bg=NAVY,
+                fg="#CBD5E1",
+                activebackground=NAVY_LIGHT,
+                activeforeground=WHITE,
+                relief="flat",
+                bd=0,
+                padx=15,
+                pady=15,
+                cursor="hand2"
+            )
+
+            button.pack(fill="x", padx=12, pady=3)
+
+            self.nav_buttons[name] = button
+
+        tk.Frame(
+            self.sidebar,
+            bg="#334155",
+            height=1
+        ).pack(fill="x", padx=20, pady=25)
+
+        tk.Label(
+            self.sidebar,
+            text="SAVINGS GOAL",
+            bg=NAVY,
+            fg="#93C5FD",
+            font=("Segoe UI", 9, "bold")
+        ).pack(anchor="w", padx=23)
+
+        self.sidebar_target = tk.Label(
+            self.sidebar,
+            text="KSh 230,000",
+            bg=NAVY,
+            fg=WHITE,
+            font=("Segoe UI", 15, "bold")
         )
 
-        title.pack(side="left", padx=30, pady=25)
+        self.sidebar_target.pack(anchor="w", padx=23, pady=8)
 
-        subtitle = tk.Label(
-            header,
-            text="YOUR JOURNEY TO KSH 230,000",
-            font=("Arial", 10),
-            bg="#172554",
-            fg="#BFDBFE"
+        tk.Label(
+            self.sidebar,
+            text="Keep building your future.",
+            bg=NAVY,
+            fg="#94A3B8",
+            font=("Segoe UI", 9)
+        ).pack(anchor="w", padx=23, pady=5)
+
+        tk.Label(
+            self.sidebar,
+            text="PERSONAL SAVINGS TRACKER\nVersion 3.1",
+            bg=NAVY,
+            fg="#94A3B8",
+            font=("Segoe UI", 8),
+            justify="left"
+        ).pack(side="bottom", anchor="w", padx=22, pady=25)
+
+    def activate_navigation(self, active):
+
+        for name, button in self.nav_buttons.items():
+
+            if name == active:
+                button.configure(
+                    bg=NAVY_LIGHT,
+                    fg=WHITE
+                )
+            else:
+                button.configure(
+                    bg=NAVY,
+                    fg="#CBD5E1"
+                )
+
+    # =================================================
+    # MAIN CONTENT AREA
+    # =================================================
+
+    def create_main_area(self):
+
+        self.main = tk.Frame(
+            self.root,
+            bg=BACKGROUND
         )
 
-        subtitle.pack(side="right", padx=30)
-
-    # ----------------------------------------
-    # TABS
-    # ----------------------------------------
-
-    def create_tabs(self):
-
-        self.tabs = ttk.Notebook(self.root)
-        self.tabs.pack(
+        self.main.pack(
+            side="right",
             fill="both",
-            expand=True,
-            padx=20,
+            expand=True
+        )
+
+        self.header = tk.Frame(
+            self.main,
+            bg=WHITE,
+            height=75
+        )
+
+        self.header.pack(fill="x")
+        self.header.pack_propagate(False)
+
+        self.page_title = tk.Label(
+            self.header,
+            text="Dashboard",
+            bg=WHITE,
+            fg=NAVY,
+            font=("Segoe UI", 18, "bold")
+        )
+
+        self.page_title.pack(
+            side="left",
+            padx=28,
             pady=20
         )
 
-        self.dashboard_tab = ttk.Frame(self.tabs)
-        self.add_tab = ttk.Frame(self.tabs)
-        self.history_tab = ttk.Frame(self.tabs)
-        self.analytics_tab = ttk.Frame(self.tabs)
-
-        self.tabs.add(
-            self.dashboard_tab,
-            text="Dashboard"
+        self.date_label = tk.Label(
+            self.header,
+            text=datetime.now().strftime("%d %B %Y"),
+            bg=WHITE,
+            fg=MUTED,
+            font=("Segoe UI", 10)
         )
 
-        self.tabs.add(
-            self.add_tab,
-            text="Add Savings"
+        self.date_label.pack(
+            side="right",
+            padx=28
         )
 
-        self.tabs.add(
-            self.history_tab,
-            text="History"
+        self.content = tk.Frame(
+            self.main,
+            bg=BACKGROUND
         )
 
-        self.tabs.add(
-            self.analytics_tab,
-            text="Analytics"
+        self.content.pack(
+            fill="both",
+            expand=True,
+            padx=25,
+            pady=22
         )
 
-        self.create_dashboard()
-        self.create_add_form()
-        self.create_history()
-        self.create_analytics()
+    def clear_content(self):
 
-    # ----------------------------------------
-    # DASHBOARD
-    # ----------------------------------------
+        for widget in self.content.winfo_children():
+            widget.destroy()
 
-    def create_dashboard(self):
-
-        frame = self.dashboard_tab
+    def page_heading(self, title, description):
 
         tk.Label(
-            frame,
-            text="Financial Overview",
-            font=("Arial", 19, "bold")
-        ).pack(anchor="w", padx=20, pady=15)
-
-        cards = tk.Frame(frame)
-        cards.pack(fill="x", padx=15)
-
-        self.total_label = self.create_card(
-            cards, "TOTAL SAVINGS", "#15803D"
-        )
-
-        self.remaining_label = self.create_card(
-            cards, "REMAINING", "#1D4ED8"
-        )
-
-        self.target_label = self.create_card(
-            cards, "SAVINGS TARGET", "#7C3AED"
-        )
-
-        self.progress_label = self.create_card(
-            cards, "TARGET COMPLETED", "#EA580C"
-        )
+            self.content,
+            text=title,
+            font=("Segoe UI", 20, "bold"),
+            bg=BACKGROUND,
+            fg=TEXT
+        ).pack(anchor="w")
 
         tk.Label(
-            frame,
-            text="Overall Savings Progress",
-            font=("Arial", 12, "bold")
-        ).pack(anchor="w", padx=25, pady=(30, 10))
+            self.content,
+            text=description,
+            font=("Segoe UI", 10),
+            bg=BACKGROUND,
+            fg=MUTED
+        ).pack(anchor="w", pady=(3, 20))
 
-        self.progress_bar = ttk.Progressbar(
-            frame,
-            maximum=100,
-            style="Horizontal.TProgressbar"
-        )
+    # =================================================
+    # REUSABLE CARDS
+    # =================================================
 
-        self.progress_bar.pack(
-            fill="x",
-            padx=25
-        )
-
-        self.progress_text = tk.Label(
-            frame,
-            text="0% completed",
-            font=("Arial", 11, "bold")
-        )
-
-        self.progress_text.pack(
-            anchor="e",
-            padx=25,
-            pady=8
-        )
-
-        self.stats_label = tk.Label(
-            frame,
-            text="",
-            font=("Arial", 11),
-            justify="left",
-            anchor="w"
-        )
-
-        self.stats_label.pack(
-            fill="x",
-            padx=25,
-            pady=25
-        )
-
-        tk.Button(
-            frame,
-            text="+ ADD NEW SAVINGS",
-            bg="#15803D",
-            fg="white",
-            font=("Arial", 11, "bold"),
-            relief="flat",
-            padx=20,
-            pady=10,
-            command=lambda: self.tabs.select(
-                self.add_tab
-            )
-        ).pack(anchor="w", padx=25)
-
-    def create_card(self, parent, title, color):
+    def create_card(self, parent, title, value, color):
 
         card = tk.Frame(
             parent,
-            bg="white",
-            padx=15,
-            pady=15,
-            highlightbackground="#E2E8F0",
-            highlightthickness=1
+            bg=WHITE,
+            highlightbackground=BORDER,
+            highlightthickness=1,
+            padx=16,
+            pady=15
         )
 
         card.pack(
             side="left",
             fill="both",
             expand=True,
-            padx=5
+            padx=6
         )
 
         tk.Label(
             card,
-            text=title,
-            font=("Arial", 9, "bold"),
-            bg="white",
-            fg="#64748B"
+            text=title.upper(),
+            bg=WHITE,
+            fg=MUTED,
+            font=("Segoe UI", 9, "bold")
         ).pack(anchor="w")
 
-        value = tk.Label(
+        label = tk.Label(
             card,
-            text="KSh 0",
-            font=("Arial", 16, "bold"),
-            bg="white",
-            fg=color
+            text=value,
+            bg=WHITE,
+            fg=color,
+            font=("Segoe UI", 17, "bold")
         )
 
-        value.pack(anchor="w", pady=12)
+        label.pack(anchor="w", pady=(12, 5))
 
-        return value
+        return label
 
-    # ----------------------------------------
-    # ADD SAVINGS FORM
-    # ----------------------------------------
+    def styled_button(self, parent, text, command, color=GREEN):
 
-    def create_add_form(self):
+        return tk.Button(
+            parent,
+            text=text,
+            command=command,
+            bg=color,
+            fg=WHITE,
+            activebackground=color,
+            activeforeground=WHITE,
+            font=("Segoe UI", 10, "bold"),
+            relief="flat",
+            padx=17,
+            pady=10,
+            cursor="hand2"
+        )
 
-        frame = self.add_tab
+    # =================================================
+    # DASHBOARD
+    # =================================================
+
+    def show_dashboard(self):
+
+        self.activate_navigation("Dashboard")
+        self.page_title.config(text="Financial Dashboard")
+        self.clear_content()
+
+        self.page_heading(
+            "Your Financial Overview",
+            "Monitor your savings and track progress towards your financial goal."
+        )
+
+        total = get_total(self.data)
+        target = self.data["target"]
+        remaining = max(0, target - total)
+        progress = total / target * 100
+
+        cards = tk.Frame(
+            self.content,
+            bg=BACKGROUND
+        )
+
+        cards.pack(fill="x")
+
+        self.create_card(
+            cards,
+            "Total Savings",
+            f"KSh {total:,.2f}",
+            GREEN
+        )
+
+        self.create_card(
+            cards,
+            "Remaining",
+            f"KSh {remaining:,.2f}",
+            "#2563EB"
+        )
+
+        self.create_card(
+            cards,
+            "Savings Target",
+            f"KSh {target:,.2f}",
+            "#7C3AED"
+        )
+
+        self.create_card(
+            cards,
+            "Completed",
+            f"{progress:.2f}%",
+            "#EA580C"
+        )
+
+        # Progress section
+
+        progress_frame = tk.Frame(
+            self.content,
+            bg=WHITE,
+            padx=20,
+            pady=20,
+            highlightbackground=BORDER,
+            highlightthickness=1
+        )
+
+        progress_frame.pack(
+            fill="x",
+            pady=20
+        )
 
         tk.Label(
-            frame,
-            text="Record Your Savings",
-            font=("Arial", 20, "bold")
-        ).pack(pady=30)
+            progress_frame,
+            text="Overall Savings Progress",
+            bg=WHITE,
+            fg=TEXT,
+            font=("Segoe UI", 12, "bold")
+        ).pack(anchor="w")
 
-        form = tk.Frame(frame, padx=40, pady=20)
-        form.pack()
+        bar = ttk.Progressbar(
+            progress_frame,
+            maximum=100,
+            value=min(progress, 100)
+        )
+
+        bar.pack(fill="x", pady=15)
 
         tk.Label(
-            form,
-            text="Amount Saved (KSh)",
-            font=("Arial", 11)
-        ).grid(row=0, column=0, sticky="w", pady=12)
+            progress_frame,
+            text=f"{progress:.2f}% of your target achieved",
+            bg=WHITE,
+            fg=GREEN,
+            font=("Segoe UI", 10, "bold")
+        ).pack(anchor="e")
 
-        self.amount_entry = ttk.Entry(
-            form,
-            width=35,
-            font=("Arial", 12)
+        # Lower dashboard sections
+
+        lower = tk.Frame(
+            self.content,
+            bg=BACKGROUND
         )
 
-        self.amount_entry.grid(
-            row=0, column=1, pady=12, padx=15
+        lower.pack(fill="both", expand=True)
+
+        stats_frame = tk.Frame(
+            lower,
+            bg=WHITE,
+            padx=20,
+            pady=15,
+            highlightbackground=BORDER,
+            highlightthickness=1
+        )
+
+        stats_frame.pack(
+            side="left",
+            fill="both",
+            expand=True,
+            padx=(0, 10)
         )
 
         tk.Label(
-            form,
-            text="Saving Month (YYYY-MM)",
-            font=("Arial", 11)
-        ).grid(row=1, column=0, sticky="w", pady=12)
+            stats_frame,
+            text="Savings Statistics",
+            bg=WHITE,
+            fg=TEXT,
+            font=("Segoe UI", 12, "bold")
+        ).pack(anchor="w", pady=(0, 15))
 
-        self.month_entry = ttk.Entry(
-            form,
-            width=35,
-            font=("Arial", 12)
+        monthly = get_monthly_totals(self.data)
+
+        if monthly:
+
+            average = sum(monthly.values()) / len(monthly)
+
+            best = max(monthly, key=monthly.get)
+
+            stats = [
+                ("Initial Balance",
+                 f"KSh {self.data['starting_balance']:,.2f}"),
+
+                ("Total Transactions",
+                 str(len(self.data["deposits"]))),
+
+                ("Active Saving Months",
+                 str(len(monthly))),
+
+                ("Average Monthly Savings",
+                 f"KSh {average:,.2f}"),
+
+                ("Best Saving Month",
+                 best),
+
+                ("Highest Monthly Contribution",
+                 f"KSh {monthly[best]:,.2f}")
+            ]
+
+        else:
+            stats = [
+                ("Initial Balance",
+                 f"KSh {self.data['starting_balance']:,.2f}"),
+
+                ("Total Transactions", "0"),
+                ("Active Saving Months", "0"),
+                ("Average Monthly Savings", "KSh 0.00"),
+                ("Best Saving Month", "Not available"),
+                ("Highest Monthly Contribution", "KSh 0.00")
+            ]
+
+        for title, value in stats:
+
+            row = tk.Frame(
+                stats_frame,
+                bg=WHITE
+            )
+
+            row.pack(fill="x", pady=5)
+
+            tk.Label(
+                row,
+                text=title,
+                bg=WHITE,
+                fg=MUTED,
+                font=("Segoe UI", 9)
+            ).pack(side="left")
+
+            tk.Label(
+                row,
+                text=value,
+                bg=WHITE,
+                fg=TEXT,
+                font=("Segoe UI", 9, "bold")
+            ).pack(side="right")
+
+        # Quick actions
+
+        actions = tk.Frame(
+            lower,
+            bg=WHITE,
+            padx=20,
+            pady=20,
+            highlightbackground=BORDER,
+            highlightthickness=1
         )
 
-        self.month_entry.grid(
-            row=1, column=1, pady=12, padx=15
+        actions.pack(
+            side="right",
+            fill="y",
+            padx=(10, 0)
+        )
+
+        tk.Label(
+            actions,
+            text="Quick Actions",
+            bg=WHITE,
+            fg=TEXT,
+            font=("Segoe UI", 12, "bold")
+        ).pack(anchor="w", pady=(0, 15))
+
+        self.styled_button(
+            actions,
+            "+ Add Savings",
+            self.show_add_savings
+        ).pack(fill="x", pady=6)
+
+        self.styled_button(
+            actions,
+            "View Transactions",
+            self.show_transactions,
+            NAVY_LIGHT
+        ).pack(fill="x", pady=6)
+
+        self.styled_button(
+            actions,
+            "View Analytics",
+            self.show_analytics,
+            "#7C3AED"
+        ).pack(fill="x", pady=6)
+
+        self.sidebar_target.config(
+            text=f"KSh {target:,.0f}"
+        )
+
+        if total >= target:
+
+            tk.Label(
+                self.content,
+                text="Congratulations! You have reached your savings target!",
+                bg=GREEN_LIGHT,
+                fg=GREEN,
+                font=("Segoe UI", 10, "bold"),
+                padx=10,
+                pady=8
+            ).pack(fill="x", pady=10)
+
+    # =================================================
+    # ADD SAVINGS
+    # =================================================
+
+    def show_add_savings(self):
+
+        self.activate_navigation("Add Savings")
+        self.page_title.config(text="Add Savings")
+        self.clear_content()
+
+        self.page_heading(
+            "Record New Savings",
+            "Enter your contribution details below."
+        )
+
+        form = tk.Frame(
+            self.content,
+            bg=WHITE,
+            padx=30,
+            pady=30,
+            highlightbackground=BORDER,
+            highlightthickness=1
+        )
+
+        form.pack(anchor="nw", fill="x")
+
+        self.amount_entry = self.form_field(
+            form,
+            "Amount Saved (KSh)",
+            0
+        )
+
+        self.month_entry = self.form_field(
+            form,
+            "Saving Month (YYYY-MM)",
+            1
         )
 
         self.month_entry.insert(
-            0, datetime.now().strftime("%Y-%m")
+            0,
+            datetime.now().strftime("%Y-%m")
         )
 
-        tk.Label(
+        self.note_entry = self.form_field(
             form,
-            text="Description",
-            font=("Arial", 11)
-        ).grid(row=2, column=0, sticky="w", pady=12)
-
-        self.note_entry = ttk.Entry(
-            form,
-            width=35,
-            font=("Arial", 12)
+            "Description / Note",
+            2
         )
 
-        self.note_entry.grid(
-            row=2, column=1, pady=12, padx=15
-        )
-
-        tk.Button(
+        self.styled_button(
             form,
-            text="SAVE DEPOSIT",
-            bg="#15803D",
-            fg="white",
-            font=("Arial", 11, "bold"),
-            padx=25,
-            pady=12,
-            relief="flat",
-            command=self.add_savings
+            "SAVE TRANSACTION",
+            self.add_savings
         ).grid(
             row=3,
             column=1,
             sticky="w",
-            pady=25,
-            padx=15
+            pady=25
         )
+
+        tk.Label(
+            self.content,
+            text="Your contribution will automatically update your dashboard and analytics.",
+            bg=BACKGROUND,
+            fg=MUTED,
+            font=("Segoe UI", 9)
+        ).pack(anchor="w", pady=15)
+
+    def form_field(self, parent, label, row):
+
+        tk.Label(
+            parent,
+            text=label,
+            bg=WHITE,
+            fg=TEXT,
+            font=("Segoe UI", 10, "bold")
+        ).grid(
+            row=row,
+            column=0,
+            sticky="w",
+            pady=15,
+            padx=(0, 30)
+        )
+
+        entry = ttk.Entry(
+            parent,
+            width=42,
+            font=("Segoe UI", 11)
+        )
+
+        entry.grid(
+            row=row,
+            column=1,
+            sticky="w",
+            pady=15
+        )
+
+        return entry
 
     def add_savings(self):
 
@@ -448,26 +826,32 @@ class SavingsTracker:
         note = self.note_entry.get().strip()
 
         try:
+
             amount = float(amount_text)
 
-            if amount <= 0:
+            if not 0 < amount < float("inf"):
                 raise ValueError
 
         except ValueError:
+
             messagebox.showerror(
                 "Invalid Amount",
-                "Enter a valid amount greater than zero."
+                "Enter a valid positive amount."
             )
+
             return
 
         try:
+
             datetime.strptime(month, "%Y-%m")
 
         except ValueError:
+
             messagebox.showerror(
                 "Invalid Month",
                 "Use YYYY-MM format. Example: 2026-12"
             )
+
             return
 
         self.data["deposits"].append({
@@ -478,162 +862,596 @@ class SavingsTracker:
 
         try:
             save_data(self.data)
+
         except OSError as error:
+
             self.data["deposits"].pop()
+
             messagebox.showerror(
                 "Save Error",
                 str(error)
             )
+
             return
 
         messagebox.showinfo(
             "Success",
-            f"KSh {amount:,.2f} successfully added!"
+            f"KSh {amount:,.2f} has been recorded."
         )
 
-        self.amount_entry.delete(0, tk.END)
-        self.note_entry.delete(0, tk.END)
+        self.show_dashboard()
 
-        self.refresh_all()
+    # =================================================
+    # TRANSACTION MANAGEMENT
+    # =================================================
 
-        self.tabs.select(self.dashboard_tab)
+    def show_transactions(self):
 
-    # ----------------------------------------
-    # SAVINGS HISTORY
-    # ----------------------------------------
+        self.activate_navigation("Transactions")
+        self.page_title.config(text="Transaction Management")
+        self.clear_content()
 
-    def create_history(self):
+        self.page_heading(
+            "Savings Transactions",
+            "Search, filter, edit, delete and export your savings records."
+        )
 
-        frame = self.history_tab
+        filters = tk.Frame(
+            self.content,
+            bg=BACKGROUND
+        )
+
+        filters.pack(fill="x", pady=(0, 15))
 
         tk.Label(
-            frame,
-            text="Transaction History",
-            font=("Arial", 19, "bold")
-        ).pack(anchor="w", padx=20, pady=20)
+            filters,
+            text="Year:",
+            bg=BACKGROUND,
+            fg=TEXT
+        ).pack(side="left", padx=(0, 5))
+
+        years = sorted({
+            item["month"][:4]
+            for item in self.data["deposits"]
+        })
+
+        self.year_filter = ttk.Combobox(
+            filters,
+            values=["All"] + years,
+            state="readonly",
+            width=12
+        )
+
+        self.year_filter.set("All")
+        self.year_filter.pack(side="left", padx=5)
+
+        tk.Label(
+            filters,
+            text="Month:",
+            bg=BACKGROUND,
+            fg=TEXT
+        ).pack(side="left", padx=(15, 5))
+
+        self.month_filter = ttk.Combobox(
+            filters,
+            values=[
+                "All",
+                "01", "02", "03", "04",
+                "05", "06", "07", "08",
+                "09", "10", "11", "12"
+            ],
+            state="readonly",
+            width=10
+        )
+
+        self.month_filter.set("All")
+        self.month_filter.pack(side="left", padx=5)
+
+        self.search_entry = ttk.Entry(
+            filters,
+            width=22
+        )
+
+        self.search_entry.pack(
+            side="left",
+            padx=(15, 5)
+        )
+
+        self.search_entry.insert(0, "Search notes...")
+
+        self.styled_button(
+            filters,
+            "FILTER",
+            self.filter_transactions,
+            NAVY_LIGHT
+        ).pack(side="left", padx=5)
+
+        self.styled_button(
+            filters,
+            "RESET",
+            self.show_transactions,
+            MUTED
+        ).pack(side="left", padx=5)
+
+        table_frame = tk.Frame(
+            self.content,
+            bg=WHITE
+        )
+
+        table_frame.pack(
+            fill="both",
+            expand=True
+        )
 
         columns = (
             "month",
             "amount",
-            "description"
+            "note"
         )
 
-        self.history_table = ttk.Treeview(
-            frame,
+        self.transaction_table = ttk.Treeview(
+            table_frame,
             columns=columns,
-            show="headings"
+            show="headings",
+            selectmode="browse"
         )
 
-        self.history_table.heading(
-            "month", text="MONTH"
+        self.transaction_table.heading(
+            "month",
+            text="SAVING MONTH"
         )
 
-        self.history_table.heading(
-            "amount", text="AMOUNT (KSh)"
+        self.transaction_table.heading(
+            "amount",
+            text="AMOUNT (KSh)"
         )
 
-        self.history_table.heading(
-            "description", text="DESCRIPTION"
+        self.transaction_table.heading(
+            "note",
+            text="DESCRIPTION"
         )
 
-        self.history_table.column(
-            "month", width=150
+        self.transaction_table.column(
+            "month",
+            width=160
         )
 
-        self.history_table.column(
-            "amount", width=200
+        self.transaction_table.column(
+            "amount",
+            width=180,
+            anchor="e"
         )
 
-        self.history_table.column(
-            "description", width=350
+        self.transaction_table.column(
+            "note",
+            width=400
         )
 
-        self.history_table.pack(
+        scrollbar = ttk.Scrollbar(
+            table_frame,
+            orient="vertical",
+            command=self.transaction_table.yview
+        )
+
+        self.transaction_table.configure(
+            yscrollcommand=scrollbar.set
+        )
+
+        self.transaction_table.pack(
+            side="left",
             fill="both",
-            expand=True,
-            padx=20,
-            pady=10
+            expand=True
         )
 
-    def refresh_history(self):
+        scrollbar.pack(side="right", fill="y")
 
-        for row in self.history_table.get_children():
-            self.history_table.delete(row)
+        buttons = tk.Frame(
+            self.content,
+            bg=BACKGROUND
+        )
 
-        for item in sorted(
-            self.data["deposits"],
-            key=lambda x: x["month"],
+        buttons.pack(fill="x", pady=15)
+
+        self.styled_button(
+            buttons,
+            "EDIT SELECTED",
+            self.edit_transaction,
+            NAVY_LIGHT
+        ).pack(side="left", padx=5)
+
+        self.styled_button(
+            buttons,
+            "DELETE SELECTED",
+            self.delete_transaction,
+            RED
+        ).pack(side="left", padx=5)
+
+        self.styled_button(
+            buttons,
+            "EXPORT CSV",
+            self.export_csv,
+            GREEN
+        ).pack(side="right", padx=5)
+
+        self.populate_transactions()
+
+    def populate_transactions(self, year="All", month="All", search=""):
+
+        for row in self.transaction_table.get_children():
+            self.transaction_table.delete(row)
+
+        records = self.data["deposits"]
+
+        indexed_records = list(enumerate(records))
+
+        indexed_records.sort(
+            key=lambda pair: pair[1]["month"],
             reverse=True
-        ):
+        )
 
-            self.history_table.insert(
+        for index, item in indexed_records:
+
+            item_year = item["month"][:4]
+            item_month = item["month"][5:7]
+            note = item.get("note", "")
+
+            if year != "All" and item_year != year:
+                continue
+
+            if month != "All" and item_month != month:
+                continue
+
+            if search and search.lower() not in note.lower():
+                continue
+
+            self.transaction_table.insert(
                 "",
                 "end",
+                iid=str(index),
                 values=(
                     item["month"],
                     f"{item['amount']:,.2f}",
-                    item.get("note", "")
+                    note
                 )
             )
 
-    # ----------------------------------------
-    # ANALYTICS
-    # ----------------------------------------
+    def filter_transactions(self):
 
-    def create_analytics(self):
+        year = self.year_filter.get()
+        month = self.month_filter.get()
+        search = self.search_entry.get().strip()
 
-        frame = self.analytics_tab
+        if search == "Search notes...":
+            search = ""
+
+        self.populate_transactions(
+            year,
+            month,
+            search
+        )
+
+    def selected_transaction(self):
+
+        selected = self.transaction_table.selection()
+
+        if not selected:
+
+            messagebox.showwarning(
+                "No Selection",
+                "Please select a transaction first."
+            )
+
+            return None
+
+        return int(selected[0])
+
+    # =================================================
+    # EDIT TRANSACTION
+    # =================================================
+
+    def edit_transaction(self):
+
+        index = self.selected_transaction()
+
+        if index is None:
+            return
+
+        item = self.data["deposits"][index]
+
+        window = tk.Toplevel(self.root)
+
+        window.title("Edit Savings Transaction")
+        window.geometry("440x350")
+        window.configure(bg=WHITE)
+        window.transient(self.root)
+        window.grab_set()
 
         tk.Label(
-            frame,
-            text="Savings Analytics",
-            font=("Arial", 19, "bold")
-        ).pack(pady=15)
+            window,
+            text="Edit Transaction",
+            bg=WHITE,
+            fg=NAVY,
+            font=("Segoe UI", 17, "bold")
+        ).pack(pady=20)
 
-        self.figure = Figure(
-            figsize=(9, 5),
-            dpi=100
+        form = tk.Frame(
+            window,
+            bg=WHITE,
+            padx=25
         )
 
-        self.canvas = FigureCanvasTkAgg(
-            self.figure,
-            master=frame
+        form.pack(fill="x")
+
+        tk.Label(
+            form,
+            text="Amount (KSh)",
+            bg=WHITE
+        ).pack(anchor="w")
+
+        amount_entry = ttk.Entry(form)
+        amount_entry.pack(fill="x", pady=6)
+        amount_entry.insert(0, str(item["amount"]))
+
+        tk.Label(
+            form,
+            text="Month (YYYY-MM)",
+            bg=WHITE
+        ).pack(anchor="w", pady=(8, 0))
+
+        month_entry = ttk.Entry(form)
+        month_entry.pack(fill="x", pady=6)
+        month_entry.insert(0, item["month"])
+
+        tk.Label(
+            form,
+            text="Description",
+            bg=WHITE
+        ).pack(anchor="w", pady=(8, 0))
+
+        note_entry = ttk.Entry(form)
+        note_entry.pack(fill="x", pady=6)
+        note_entry.insert(0, item.get("note", ""))
+
+        def save_changes():
+
+            try:
+
+                amount = float(amount_entry.get().strip())
+
+                if not 0 < amount < float("inf"):
+                    raise ValueError
+
+                month = month_entry.get().strip()
+
+                datetime.strptime(month, "%Y-%m")
+
+            except ValueError:
+
+                messagebox.showerror(
+                    "Invalid Input",
+                    "Enter a valid positive amount and YYYY-MM month.",
+                    parent=window
+                )
+
+                return
+
+            old_item = item.copy()
+
+            item.update({
+                "amount": amount,
+                "month": month,
+                "note": note_entry.get().strip()
+            })
+
+            try:
+                save_data(self.data)
+
+            except OSError as error:
+
+                item.update(old_item)
+
+                messagebox.showerror(
+                    "Save Error",
+                    str(error),
+                    parent=window
+                )
+
+                return
+
+            window.destroy()
+
+            self.show_transactions()
+
+            messagebox.showinfo(
+                "Updated",
+                "Transaction successfully updated."
+            )
+
+        self.styled_button(
+            form,
+            "SAVE CHANGES",
+            save_changes
+        ).pack(anchor="w", pady=18)
+
+    # =================================================
+    # DELETE TRANSACTION
+    # =================================================
+
+    def delete_transaction(self):
+
+        index = self.selected_transaction()
+
+        if index is None:
+            return
+
+        item = self.data["deposits"][index]
+
+        confirm = messagebox.askyesno(
+            "Confirm Deletion",
+            f"Delete this transaction?\n\n"
+            f"Month: {item['month']}\n"
+            f"Amount: KSh {item['amount']:,.2f}\n\n"
+            "This action cannot be undone."
         )
 
-        self.canvas.get_tk_widget().pack(
-            fill="both",
-            expand=True,
-            padx=15,
-            pady=15
+        if not confirm:
+            return
+
+        removed = self.data["deposits"].pop(index)
+
+        try:
+            save_data(self.data)
+
+        except OSError as error:
+
+            self.data["deposits"].insert(index, removed)
+
+            messagebox.showerror(
+                "Delete Error",
+                str(error)
+            )
+
+            return
+
+        self.show_transactions()
+
+        messagebox.showinfo(
+            "Deleted",
+            "Transaction successfully deleted."
         )
 
-        tk.Button(
-            frame,
-            text="REFRESH CHARTS",
-            command=self.refresh_charts
-        ).pack(pady=10)
+    # =================================================
+    # EXPORT CSV
+    # =================================================
 
-    def refresh_charts(self):
+    def export_csv(self):
+
+        path = filedialog.asksaveasfilename(
+            title="Export Savings Records",
+            defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv")],
+            initialfile="my_savings_report.csv"
+        )
+
+        if not path:
+            return
+
+        try:
+
+            with open(
+                path,
+                "w",
+                newline="",
+                encoding="utf-8-sig"
+            ) as file:
+
+                writer = csv.writer(file)
+
+                writer.writerow([
+                    "Saving Month",
+                    "Amount (KSh)",
+                    "Description"
+                ])
+
+                for item in sorted(
+                    self.data["deposits"],
+                    key=lambda x: x["month"]
+                ):
+
+                    writer.writerow([
+                        item["month"],
+                        item["amount"],
+                        item.get("note", "")
+                    ])
+
+                writer.writerow([])
+                writer.writerow([
+                    "Starting Balance",
+                    self.data["starting_balance"]
+                ])
+
+                writer.writerow([
+                    "Total Savings",
+                    get_total(self.data)
+                ])
+
+                writer.writerow([
+                    "Savings Target",
+                    self.data["target"]
+                ])
+
+                writer.writerow([
+                    "Remaining",
+                    max(0, self.data["target"] - get_total(self.data))
+                ])
+
+            messagebox.showinfo(
+                "Export Successful",
+                f"Your report was exported to:\n{path}"
+            )
+
+        except OSError as error:
+
+            messagebox.showerror(
+                "Export Error",
+                str(error)
+            )
+
+    # =================================================
+    # ANALYTICS
+    # =================================================
+
+    def show_analytics(self):
+
+        self.activate_navigation("Analytics")
+        self.page_title.config(text="Financial Analytics")
+        self.clear_content()
+
+        self.page_heading(
+            "Savings Analytics",
+            "Understand your monthly contributions and overall savings trends."
+        )
 
         monthly = get_monthly_totals(self.data)
 
-        self.figure.clear()
-
         if not monthly:
-            ax = self.figure.add_subplot(111)
-            ax.text(
-                0.5, 0.5,
-                "No savings records yet",
-                ha="center",
-                va="center"
-            )
 
-            ax.set_axis_off()
-            self.canvas.draw()
+            tk.Label(
+                self.content,
+                text="No savings records available yet.",
+                bg=BACKGROUND,
+                fg=MUTED,
+                font=("Segoe UI", 12)
+            ).pack(pady=60)
+
             return
 
         months = list(monthly.keys())
         amounts = list(monthly.values())
+
+        figure = Figure(
+            figsize=(9, 5.5),
+            dpi=100,
+            facecolor=BACKGROUND
+        )
+
+        ax1 = figure.add_subplot(211)
+
+        ax1.bar(
+            months,
+            amounts,
+            color="#16A34A"
+        )
+
+        ax1.set_title(
+            "Monthly Savings Contributions",
+            fontsize=11,
+            fontweight="bold"
+        )
+
+        ax1.set_ylabel("KSh")
+        ax1.tick_params(axis="x", rotation=30)
+        ax1.grid(axis="y", alpha=0.2)
 
         cumulative = []
         running = float(self.data["starting_balance"])
@@ -642,111 +1460,253 @@ class SavingsTracker:
             running += amount
             cumulative.append(running)
 
-        ax1 = self.figure.add_subplot(211)
-
-        ax1.bar(
-            months,
-            amounts,
-            label="Monthly Savings"
-        )
-
-        ax1.set_title("Monthly Savings")
-        ax1.set_ylabel("KSh")
-        ax1.tick_params(axis="x", rotation=30)
-        ax1.grid(axis="y", alpha=0.3)
-        ax1.legend()
-
-        ax2 = self.figure.add_subplot(212)
+        ax2 = figure.add_subplot(212)
 
         ax2.plot(
             months,
             cumulative,
             marker="o",
-            label="Cumulative Savings"
+            linewidth=2,
+            color="#2563EB",
+            label="Total Savings"
         )
 
         ax2.axhline(
-            TARGET,
+            self.data["target"],
             linestyle="--",
-            label="KSh 230,000 Target"
+            color="#DC2626",
+            label="Savings Target"
         )
 
-        ax2.set_title("Overall Savings Progress")
+        ax2.set_title(
+            "Cumulative Savings Progress",
+            fontsize=11,
+            fontweight="bold"
+        )
+
         ax2.set_ylabel("KSh")
         ax2.tick_params(axis="x", rotation=30)
-        ax2.grid(alpha=0.3)
+        ax2.grid(alpha=0.2)
         ax2.legend()
 
-        self.figure.tight_layout()
-        self.canvas.draw()
+        figure.tight_layout(pad=2)
 
-    # ----------------------------------------
-    # REFRESH DASHBOARD
-    # ----------------------------------------
-
-    def refresh_dashboard(self):
-
-        total = get_total(self.data)
-
-        remaining = max(0, TARGET - total)
-
-        progress = total / TARGET * 100
-
-        self.total_label.config(
-            text=f"KSh {total:,.2f}"
+        canvas = FigureCanvasTkAgg(
+            figure,
+            master=self.content
         )
 
-        self.remaining_label.config(
-            text=f"KSh {remaining:,.2f}"
+        canvas.draw()
+
+        canvas.get_tk_widget().pack(
+            fill="both",
+            expand=True
         )
 
-        self.target_label.config(
-            text=f"KSh {TARGET:,.2f}"
+        summary = tk.Frame(
+            self.content,
+            bg=WHITE,
+            padx=15,
+            pady=12
         )
 
-        self.progress_label.config(
-            text=f"{progress:.2f}%"
+        summary.pack(fill="x", pady=12)
+
+        best = max(monthly, key=monthly.get)
+        average = sum(amounts) / len(amounts)
+
+        tk.Label(
+            summary,
+            text=(
+                f"Best Month: {best}    |    "
+                f"Highest Contribution: KSh {monthly[best]:,.2f}    |    "
+                f"Average: KSh {average:,.2f}"
+            ),
+            bg=WHITE,
+            fg=TEXT,
+            font=("Segoe UI", 10, "bold")
+        ).pack(anchor="w")
+
+    # =================================================
+    # SETTINGS
+    # =================================================
+
+    def show_settings(self):
+
+        self.activate_navigation("Settings")
+        self.page_title.config(text="Application Settings")
+        self.clear_content()
+
+        self.page_heading(
+            "Savings Settings",
+            "Manage your financial goal and initial savings balance."
         )
 
-        self.progress_bar["value"] = min(
-            progress, 100
+        form = tk.Frame(
+            self.content,
+            bg=WHITE,
+            padx=30,
+            pady=25,
+            highlightbackground=BORDER,
+            highlightthickness=1
         )
 
-        self.progress_text.config(
-            text=f"{progress:.2f}% completed"
+        form.pack(anchor="nw", fill="x")
+
+        tk.Label(
+            form,
+            text="Savings Target (KSh)",
+            bg=WHITE,
+            fg=TEXT,
+            font=("Segoe UI", 11, "bold")
+        ).pack(anchor="w")
+
+        target_entry = ttk.Entry(
+            form,
+            width=35,
+            font=("Segoe UI", 12)
         )
 
-        monthly = get_monthly_totals(self.data)
+        target_entry.pack(anchor="w", pady=10)
 
-        if monthly:
+        target_entry.insert(
+            0,
+            str(self.data["target"])
+        )
 
-            average = sum(monthly.values()) / len(monthly)
+        tk.Label(
+            form,
+            text="Initial Savings Balance (KSh)",
+            bg=WHITE,
+            fg=TEXT,
+            font=("Segoe UI", 11, "bold")
+        ).pack(anchor="w", pady=(20, 0))
 
-            best = max(monthly, key=monthly.get)
+        balance_entry = ttk.Entry(
+            form,
+            width=35,
+            font=("Segoe UI", 12)
+        )
 
-            stats = (
-                f"ACTIVE SAVING MONTHS: {len(monthly)}\n"
-                f"TOTAL TRANSACTIONS: {len(self.data['deposits'])}\n"
-                f"AVERAGE MONTHLY SAVINGS: KSh {average:,.2f}\n"
-                f"BEST SAVING MONTH: {best}\n"
-                f"BEST MONTH CONTRIBUTION: KSh {monthly[best]:,.2f}\n"
+        balance_entry.pack(anchor="w", pady=10)
+
+        balance_entry.insert(
+            0,
+            str(self.data["starting_balance"])
+        )
+
+        tk.Label(
+            form,
+            text=(
+                "Your initial balance represents savings you had "
+                "before recording individual deposits."
+            ),
+            bg=WHITE,
+            fg=MUTED,
+            font=("Segoe UI", 9),
+            wraplength=500,
+            justify="left"
+        ).pack(anchor="w", pady=8)
+
+        def save_settings():
+
+            try:
+
+                target = float(target_entry.get())
+                balance = float(balance_entry.get())
+
+                if (
+                    not 0 < target < float("inf")
+                    or not 0 <= balance < float("inf")
+                ):
+                    raise ValueError
+
+            except ValueError:
+
+                messagebox.showerror(
+                    "Invalid Settings",
+                    "Enter a valid positive target and a non-negative balance."
+                )
+
+                return
+
+            old_target = self.data["target"]
+            old_balance = self.data["starting_balance"]
+
+            self.data["target"] = target
+            self.data["starting_balance"] = balance
+
+            try:
+                save_data(self.data)
+
+            except OSError as error:
+
+                self.data["target"] = old_target
+                self.data["starting_balance"] = old_balance
+
+                messagebox.showerror(
+                    "Save Error",
+                    str(error)
+                )
+
+                return
+
+            self.sidebar_target.config(
+                text=f"KSh {target:,.0f}"
             )
 
-        else:
-            stats = "No monthly savings recorded yet."
+            messagebox.showinfo(
+                "Settings Saved",
+                "Your savings settings have been updated."
+            )
 
-        self.stats_label.config(text=stats)
+            self.show_dashboard()
 
-    def refresh_all(self):
+        self.styled_button(
+            form,
+            "SAVE SETTINGS",
+            save_settings
+        ).pack(anchor="w", pady=20)
 
-        self.refresh_dashboard()
-        self.refresh_history()
-        self.refresh_charts()
+        # Data information
+
+        info = tk.Frame(
+            self.content,
+            bg=WHITE,
+            padx=25,
+            pady=20
+        )
+
+        info.pack(fill="x", pady=20)
+
+        tk.Label(
+            info,
+            text="DATA STORAGE",
+            bg=WHITE,
+            fg=NAVY,
+            font=("Segoe UI", 11, "bold")
+        ).pack(anchor="w")
+
+        tk.Label(
+            info,
+            text=f"Your savings records are stored in:\n{DATA_FILE}",
+            bg=WHITE,
+            fg=MUTED,
+            font=("Segoe UI", 9),
+            justify="left"
+        ).pack(anchor="w", pady=10)
+
+        self.styled_button(
+            info,
+            "EXPORT SAVINGS TO CSV",
+            self.export_csv,
+            NAVY_LIGHT
+        ).pack(anchor="w", pady=5)
 
 
-# --------------------------------------------
-# RUN APPLICATION
-# --------------------------------------------
+# =====================================================
+# APPLICATION ENTRY POINT
+# =====================================================
 
 if __name__ == "__main__":
 

@@ -1,10 +1,8 @@
 {
     "starting_balance": 35000.0,
-    "deposits": [
-        {
-            "amount": 25000.0,
-            "month": "2027-01",
-            "note": "nice"
-        }
-    ]
+    "deposits": [],
+    "target": 230000.0,
+    "target_date": "",
+    "monthly_targets": {},
+    "expenses": []
 }
